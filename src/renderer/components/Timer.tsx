@@ -111,12 +111,27 @@ export default function Timer({ active = true }: { active?: boolean }) {
     });
   };
 
+  // Today's completed count lives in the DB (same daily_tasks.actual_pomodoros
+  // the Tasks tab shows), not in component state — a restart must not zero it.
+  const loadCompletedToday = async () => {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const rows = await window.api.getDailyTasks(today);
+      const total = rows.reduce((s: number, r: any) => s + (r.actual_pomodoros || 0), 0);
+      setCompletedPomodoros(total);
+      completedPomodorosRef.current = total;
+    } catch (err) {
+      console.error('Failed to load completed pomodoros:', err);
+    }
+  };
+
   // Timer no longer remounts on tab switch; reload what a remount used to refresh.
   useEffect(() => {
     if (active) {
       loadSettings();
       loadTasks();
       loadBrokenToday();
+      loadCompletedToday();
     }
   }, [active]);
 
