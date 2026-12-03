@@ -46,76 +46,13 @@ export default function Timer({ active = true }: { active?: boolean }) {
      'xortime_sessionId', 'xortime_completedPomodoros', 'xortime_plannedSeconds'].forEach((k) => localStorage.removeItem(k));
   };
 
-  // Switching tabs unmounts this component, so a running pomodoro has to be
-  // rebuilt from storage or it silently resets to a full 25:00.
+  // Cold start: always come up idle and drop state persisted by the previous
+  // process. Restoring an expired session used to replay the completion flow
+  // on launch — the floating window re-appeared flashing and the pomodoro
+  // count/record got incremented a second time.
   useEffect(() => {
-    const savedEndTime = localStorage.getItem('xortime_endTime');
-    const savedSessionType = localStorage.getItem('xortime_sessionType');
-    if (!savedEndTime || !savedSessionType) return;
-
-    const endTime = parseInt(savedEndTime, 10);
-
-    const savedTaskId = localStorage.getItem('xortime_selectedTaskId');
-    if (savedTaskId) setSelectedTaskId(parseInt(savedTaskId, 10));
-    const savedSessionId = localStorage.getItem('xortime_sessionId');
-    if (savedSessionId) setSessionId(parseInt(savedSessionId, 10));
-    const savedCompleted = localStorage.getItem('xortime_completedPomodoros');
-    if (savedCompleted) setCompletedPomodoros(parseInt(savedCompleted, 10));
-
-    // resetTimer derives elapsed focus time from plannedSecondsRef; without
-    // restoring it, breaking a pomodoro after a tab switch records 0 minutes.
-    const savedPlanned = localStorage.getItem('xortime_plannedSeconds');
-    plannedSecondsRef.current = savedPlanned
-      ? parseInt(savedPlanned, 10)
-      : Math.ceil((endTime - Date.now()) / 1000);
-
-    setSessionType(savedSessionType as 'work' | 'short_break' | 'long_break');
-    endTimeRef.current = endTime;
-
-    if (!(endTime > Date.now())) {
-      // Timer expired while user was on another tab.
-      // Restore as 'running' with timeLeft=0 so the tick effect immediately
-      // fires handleTimerComplete, which handles the completion flow
-      // (flash, count increment, session complete, enter confirm).
-      // Clear any pending confirm state to prevent double completion.
-      localStorage.removeItem('xortime_confirm');
-      console.log('[timer] restore: timer already expired, triggering completion');
-      setTimeLeft(0);
-      setTimerState('running');
-      window.api.showFloatingWindow();
-      window.api.updateFloatingWindow({ time: '00:00', type: savedSessionType, taskName: '', flash: true });
-      return;
-    }
-
-    setTimeLeft(Math.max(0, Math.ceil((endTime - Date.now()) / 1000)));
-    setTimerState('running');
-    window.api.showFloatingWindow();
-    const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-    const mins = Math.floor(remaining / 60);
-    const secs = remaining % 60;
-    window.api.updateFloatingWindow({
-      time: `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`,
-      type: savedSessionType,
-      taskName: '',
-      endTime,
-      timerActive: true,
-    });
-  }, []);
-
-  // A pending confirmation prompt also has to survive remounts
-  useEffect(() => {
-    const savedEndTime = localStorage.getItem('xortime_endTime');
-    if (savedEndTime && parseInt(savedEndTime, 10) > Date.now()) return;
-
-    const savedConfirm = localStorage.getItem('xortime_confirm');
-    if (!savedConfirm) return;
-
-    setConfirmNext(savedConfirm as BreakType);
-    setTimerState('confirm');
-    timerStateRef.current = 'confirm';
-    setTimeLeft(0);
-    window.api.showFloatingWindow();
-    window.api.updateFloatingWindow({ time: '00:00', type: 'work', taskName: '', flash: true });
+    clearPersistedTimer();
+    localStorage.removeItem('xortime_confirm');
   }, []);
 
   const didMountRef = useRef(false);
